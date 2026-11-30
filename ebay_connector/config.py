@@ -1,34 +1,118 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field  # Import `field` so sensitive
+# attributes can customize dataclass behavior.
 from typing import Optional, Literal
 from urllib.parse import urljoin, urlparse, quote, unquote
 import re
 import requests
 from pathlib import Path
 import os
+from types import MappingProxyType # Make values readonly
 import logging
 
 # logging.basicConfig(stream=sys.stdout, level=logging.DEBUG)
 logger = logging.getLogger(__name__)
 
-EBAY_ENV= "PRODUCTION"
+# =============================================================================
+# Configuration
+# =============================================================================
+# Overview:
+#   1. Create an eBay Developer account (developer.ebay.com) and configure
+#      application keysets for SANDBOX and/or PRODUCTION.
+#   2. Select the active environment via EBAY_ENV (or pass `environment`
+#      explicitly when instantiating EbayConfig).
+#   3. Store credentials, token cache, and optional proxy settings outside the
+#      repository root (or override them via the environment variables below).
+#
+# Directory layout note:
+#   By default, paths are resolved relative to two levels above this file
+#   (`parents[2]`, assuming `<workspace>/<project>/<package>/config.py`), with a
+#   safe fallback if the file sits closer to the filesystem root.
+# =============================================================================
 
-# Use absolute path outside project directory.
-# Default: <parent of the project directory>/.cache/ebay_token_cache.json (platform independent).
-# Can be overridden with the environment variable EBAY_TOKEN_CACHE.
-# Explanatory breakdown:
-# - Path(__file__).resolve().parents[2]: Navigates up from config.py to project root, then two levels up to parent directory.
-# - .expanduser().resolve(): Expands home directory (~ shorthand) and resolves absolute normalized path.
+_resolved_file = Path(__file__).resolve()
+_default_base_dir = (
+	_resolved_file.parents[2]
+	if len(_resolved_file.parents) > 2
+	else _resolved_file.parent
+)
 
-_default_cache_path = Path(__file__).resolve().parents[2] / ".cache" / "ebay_token_cache.json"
-cache_path = Path(os.environ.get("EBAY_TOKEN_CACHE") or _default_cache_path).expanduser().resolve()
+# --- eBay Environment & Endpoint Defaults ------------------------------------
+
+# Target eBay environment: "SANDBOX" for testing, "PRODUCTION" for live calls.
+EBAY_ENV: Literal["PRODUCTION", "SANDBOX"] = "SANDBOX"
+
+# Read-only base REST API endpoints per environment (do not modify unless
+# eBay introduces new regional/endpoint URLs).
+BASE_URLS = MappingProxyType({
+	"PRODUCTION": "https://api.ebay.com",
+	"SANDBOX": "https://api.sandbox.ebay.com",
+})
+
+# Default OAuth2 client-credentials scope.
+# Note: eBay OAuth scope URIs use `https://api.ebay.com/...` even when
+# authenticating or calling endpoints in SANDBOX (`https://api.sandbox.ebay.com`).
+DEFAULT_OAUTH_SCOPE = "https://api.ebay.com/oauth/api_scope"
+
+# --- Paths, Credentials & Optional Proxy Overrides ---------------------------
+# Keep secret/credential files and token caches outside the project directory
+# (and outside version control). Every path below can be overridden via its
+# corresponding environment variable.
+
+# Token cache file path (default: <base_dir>/.cache/ebay_token_cache.json)
+# Env override: EBAY_TOKEN_CACHE
+_default_cache_dir = (_default_base_dir / ".cache").resolve()
+_default_cache_path = (_default_cache_dir / "ebay_token_cache.json").resolve()
+
+# Production credentials env file path (default: <base_dir>/.cred/.env.production)
+# Env override: EBAY_PRD_ENV
+_default_prd_env_path = _default_base_dir / ".cred" / ".env.production"
+prd_env_path = Path(
+	os.environ.get("EBAY_PRD_ENV") or _default_prd_env_path
+).expanduser().resolve()
+
+# Sandbox credentials env file path (default: <base_dir>/.cred/.env.sandbox)
+# Env override: EBAY_SBX_ENV
+_default_sbx_env_path = _default_base_dir / ".cred" / ".env.sandbox-ebay-com"
+sbx_env_path = Path(
+	os.environ.get("EBAY_SBX_ENV") or _default_sbx_env_path
+).expanduser().resolve()
+
+# Optional HTTP/HTTPS proxy config env file path (default: <base_dir>/.cred/.env.proxy)
+# Env override: PROXY_ENV
+_default_proxy_env_path = _default_base_dir / ".cred" / ".env.pa-proxy"
+proxy_env_path = Path(
+	os.environ.get("PROXY_ENV") or _default_proxy_env_path
+).expanduser().resolve()
+
+# =============================================================================
+# End Configuration
+# =============================================================================
+
+def resolve_safe_cache_path(
+	raw_cache_path: Optional[str] = None,
+	allowed_root: Path = _default_cache_dir,
+) -> Path:
+	"""Resolves EBAY_TOKEN_CACHE safely within allowed_root and rejects symlinks."""
+	root = allowed_root.expanduser().resolve()
+	candidate = Path(raw_cache_path or _default_cache_path).expanduser()
+
+	# Reject an explicit symlink target before resolving so it cannot redirect writes or unlinks.
+	if candidate.is_symlink():
+		raise ValueError(f"Refusing symlink for token cache path: {candidate}")
+
+	resolved = candidate.resolve()
+	if not resolved.is_relative_to(root):
+		raise ValueError(f"Token cache path {resolved} must reside inside {root}")
+
+	# If the resolved path already exists, ensure it is not a symlink.
+	if resolved.is_symlink():
+		raise ValueError(f"Refusing resolved symlink for token cache path: {resolved}")
+
+	return resolved
+
+
+cache_path = resolve_safe_cache_path(os.environ.get("EBAY_TOKEN_CACHE"))
 cache_file = str(cache_path)
-
-_default_prd_env_path= Path(__file__).resolve().parents[2] / ".cred" / ".env.api-ebay-com"
-prd_env_path = Path(os.environ.get("EBAY_PRD_ENV") or _default_prd_env_path).expanduser().resolve()
-_default_sbx_env_path= Path(__file__).resolve().parents[2] / ".cred" / ".env.sandbox-ebay-com"
-sbx_env_path = Path(os.environ.get("EBAY_SBX_ENV") or _default_sbx_env_path).expanduser().resolve()
-_default_proxy_env_path= Path(__file__).resolve().parents[2] / ".cred" / ".env.pa-proxy"
-proxy_env_path = Path(os.environ.get("PROXY_ENV") or _default_proxy_env_path).expanduser().resolve()
 
 def does_file_exist(file_path: Path, raise_error= False):
 	if os.path.exists(file_path):
@@ -45,11 +129,6 @@ else:
 	does_file_exist(sbx_env_path,True)
 
 does_file_exist(proxy_env_path)
-
-BASE_URLS = {
-	"PRODUCTION" : "https://api.ebay.com",
-	"SANDBOX" : "https://api.sandbox.ebay.com",
-}
 
 def sanitize_proxy_url(proxy_url: Optional[str]) -> Optional[str]:
 	"""
@@ -78,25 +157,136 @@ def _require_env(name: str) -> str:
 		raise ValueError(f"Missing required environment variable: {name}")
 	return value
 
+def validate_ebay_env(
+	env: Optional[dict[str, str]] = None,
+	require_redirect_uri: bool = False,
+) -> None:
+	"""Validates eBay credential and optional proxy environment variables.
+
+	Intended to be called explicitly after loading .env files rather than at
+	module import time.
+	"""
+	source = os.environ if env is None else env
+	errors: list[str] = []
+
+	app_id = (source.get("APPID") or "").strip()
+	cert_id = (source.get("CERTID") or "").strip()
+	redirect_uri = (source.get("REDIRECTURI") or "").strip()
+
+	if not app_id:
+		errors.append("Missing required environment variable: APPID")
+	if not cert_id:
+		errors.append("Missing required environment variable: CERTID")
+	if require_redirect_uri and not redirect_uri:
+		errors.append("Missing required environment variable: REDIRECTURI")
+
+	proxy_keys = ("PROXY_IP", "PROXY_PORT", "URL_SCHEME", "PROXY_USER", "PROXY_PASS")
+	any_proxy_set = any((source.get(k) or "").strip() for k in proxy_keys)
+
+	if any_proxy_set:
+		proxy_ip = (source.get("PROXY_IP") or "").strip()
+		proxy_port_raw = (source.get("PROXY_PORT") or "").strip()
+		url_scheme = (source.get("URL_SCHEME") or "").strip().lower()
+		proxy_user = (source.get("PROXY_USER") or "").strip()
+		proxy_pass = (source.get("PROXY_PASS") or "").strip()
+
+		if not proxy_ip:
+			errors.append("PROXY_IP is required when proxy settings are configured.")
+
+		if not proxy_port_raw:
+			errors.append("PROXY_PORT is required when proxy settings are configured.")
+		else:
+			try:
+				port = int(proxy_port_raw)
+				if not (1 <= port <= 65535):
+					errors.append(f"PROXY_PORT must be between 1 and 65535, got: {proxy_port_raw!r}")
+			except ValueError:
+				errors.append(f"PROXY_PORT must be a valid integer, got: {proxy_port_raw!r}")
+
+		if url_scheme not in ("http", "https"):
+			errors.append(f"URL_SCHEME must be 'http' or 'https', got: {url_scheme!r}")
+
+		if bool(proxy_user) != bool(proxy_pass):
+			errors.append(
+				"Incomplete proxy credentials: set both PROXY_USER and PROXY_PASS, or leave both blank."
+			)
+
+	if errors:
+		raise ValueError("Environment configuration validation failed:\n - " + "\n - ".join(errors))
+
+def validate_proxy_env(
+	env: Optional[dict[str, str]] = None,
+	require_when_any_set: bool = True,
+) -> None:
+	"""Validates optional outbound proxy environment variables."""
+	source = os.environ if env is None else env
+	errors: list[str] = []
+
+	proxy_keys = ("PROXY_IP", "PROXY_PORT", "URL_SCHEME", "PROXY_USER", "PROXY_PASS")
+	any_proxy_set = any((source.get(k) or "").strip() for k in proxy_keys)
+
+	if require_when_any_set and any_proxy_set:
+		proxy_ip = (source.get("PROXY_IP") or "").strip()
+		proxy_port_raw = (source.get("PROXY_PORT") or "").strip()
+		url_scheme = (source.get("URL_SCHEME") or "").strip().lower()
+		proxy_user = (source.get("PROXY_USER") or "").strip()
+		proxy_pass = (source.get("PROXY_PASS") or "").strip()
+
+		if not proxy_ip:
+			errors.append("PROXY_IP is required when proxy settings are configured.")
+
+		if not proxy_port_raw:
+			errors.append("PROXY_PORT is required when proxy settings are configured.")
+		else:
+			try:
+				port = int(proxy_port_raw)
+				if not (1 <= port <= 65535):
+					errors.append(f"PROXY_PORT must be between 1 and 65535, got: {proxy_port_raw!r}")
+			except ValueError:
+				errors.append(f"PROXY_PORT must be a valid integer, got: {proxy_port_raw!r}")
+
+		if url_scheme not in ("http", "https"):
+			errors.append(f"URL_SCHEME must be 'http' or 'https', got: {url_scheme!r}")
+
+		if bool(proxy_user) != bool(proxy_pass):
+			errors.append(
+				"Incomplete proxy credentials: set both PROXY_USER and PROXY_PASS, or leave both blank."
+			)
+
+	if errors:
+		raise ValueError("Proxy environment configuration validation failed:\n - " + "\n - ".join(errors))
+
 def build_proxy_url_from_env() -> Optional[str]:
 	"""
-	Returns the proxy URL from PROXY_URL or, if not set, builds it from PROXY_USER, PROXY_PASS, PROXY_IP and PROXY_PORT.
-	User and password are percent-encoded, so characters like '?', '@', ':' or '#' in the password cannot break the URL.
-	PROXY_URL=http://<user>:<pass>@<ip>:<port>
+	Builds the proxy URL from PROXY_IP, PROXY_PORT, and URL_SCHEME, with
+	optional percent-encoded PROXY_USER and PROXY_PASS credentials.
 	"""
-	proxy_user = _require_env("PROXY_USER")
-	proxy_pass = _require_env("PROXY_PASS")
+	# proxy_user = _require_env("PROXY_USER")
+	# proxy_pass = _require_env("PROXY_PASS")
+	# Don't raise a ValueError if user or pass are missing
+	proxy_user = (os.getenv("PROXY_USER") or "").strip()
+	proxy_pass = (os.getenv("PROXY_PASS") or "").strip()
 	proxy_ip = _require_env("PROXY_IP")
 	proxy_port = _require_env("PROXY_PORT")
 	proxy_url_scheme = _require_env("URL_SCHEME")
 	if proxy_url_scheme not in ("http", "https"):
 		raise ValueError("URL_SCHEME must be 'http' or 'https'")
-	if not all([proxy_user, proxy_pass, proxy_ip, proxy_port, proxy_url_scheme]):
+	if not all([proxy_ip, proxy_port, proxy_url_scheme]):
 		raise ValueError("Missing one or more required PROXY_* environment variables.")
 
-	encoded_user = quote(proxy_user, safe="")
-	encoded_pass = quote(proxy_pass, safe="")
-	return f"{proxy_url_scheme}://{encoded_user}:{encoded_pass}@{proxy_ip}:{proxy_port}"
+	if bool(proxy_user) != bool(proxy_pass):
+		raise ValueError(
+			"Incomplete proxy credentials: Please enter both "
+			"PROXY USER and PROXY_PASS or comment them out/leave blank."
+		)
+
+	auth_prefix = ""
+	if proxy_user and proxy_pass:
+		encoded_user = quote(proxy_user, safe="")
+		encoded_pass = quote(proxy_pass, safe="")
+		auth_prefix = f"{encoded_user}:{encoded_pass}@"
+
+	return f"{proxy_url_scheme}://{auth_prefix}{proxy_ip}:{proxy_port}"
 
 def mask_proxy_url(proxy_url: Optional[str]) -> str:
 	"""
@@ -143,6 +333,19 @@ def redact_proxy_credentials(text: object, proxy_url: Optional[str] = None) -> s
 	result = re.sub(r"(Failed to parse:\s*')[^']*(')", r"\1***\2", result)
 	return result
 
+def warn_if_custom_ca_bundle_set() -> None:
+	"""Logs a warning if environment variables override the default TLS CA trust store.
+
+	Variables like REQUESTS_CA_BUNDLE and CURL_CA_BUNDLE can redirect trust to a
+	custom or rogue Certificate Authority (CA), allowing TLS interception if set
+	unintentionally or maliciously.
+	"""
+	for env_var in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+		val = (os.getenv(env_var) or "").strip()
+		if val:
+			logger.warning(f"{env_var} is set ({val}); TLS trust store is overridden from environment.")
+
+
 def validate_url_accessible(url: str, timeout: float = 5.0) -> bool:
 	try:
 		parsed = urlparse(url)
@@ -155,49 +358,73 @@ def validate_url_accessible(url: str, timeout: float = 5.0) -> bool:
 		logger.warning("URL check failed for %s: %s", url, exc)
 		return False
 
-@dataclass 
+@dataclass
 class EbayConfig:
 	client_id: str
-	client_secret: str
+	client_id: str
+	# Hide client_secret from repr(config) and traceback dumps to reduce accidental
+	# secret exposure.
+	client_secret: str = field(repr=False)
 	redirect_uri: str
 	environment: Literal["PRODUCTION", "SANDBOX"] = "SANDBOX" # "PRODUCTION" or "SANDBOX" only
-	proxy_url: Optional[str] = None # Optional, z.B. "http://dein-vps-ip:port"	
+	proxy_url: Optional[str] = None # Optional, z.B. "http://dein-vps-ip:port"
+	scope: str = DEFAULT_OAUTH_SCOPE # OAuth scope(s) requested by token_manager
 	
 	def __post_init__(self):
+		env = (self.environment or "").strip().upper()
+		if env not in BASE_URLS:
+			raise ValueError(f"Unsupported environment: {self.environment!r}")
+		self.environment = env  # single normalized source of truth
+		# Fall back to DEFAULT_OAUTH_SCOPE if scope is blank/None, and normalize whitespace
+		if not (self.scope or "").strip():
+			self.scope = DEFAULT_OAUTH_SCOPE
+		else:
+			self.scope = self.scope.strip()
 		if self.proxy_url:
 			self.proxy_url = sanitize_proxy_url(self.proxy_url)
 
 	def validate_environment(self) -> bool:
-		if ("PRD" in self.client_secret) and (self.environment.upper() == "PRODUCTION") or ("SBX" in self.client_secret) and (self.environment.upper() == "SANDBOX"):
+		"""Validates environment configuration without relying on secret-string heuristics."""
+		has_prd = "PRD" in (self.client_secret or "")
+		has_sbx = "SBX" in (self.client_secret or "")
+		if self.environment == "PRODUCTION":
+			if has_sbx and not has_prd:
+				logger.warning("Client secret contains 'SBX' while environment is PRODUCTION.")
 			return True
-		logger.error(f"{self.environment} Your Client Secret does not match the Ebay Api Keys Environment.")
+
+		if self.environment == "SANDBOX":
+			if has_prd and not has_sbx:
+				logger.warning("Client secret contains 'PRD' while environment is SANDBOX.")
+			return True
+
 		return False
 
 	def get_base_url(self) -> str:
-		""" Gibt die Basis-URL für die REST-APIs basierend auf der Umgebung zurück. """
-		if not self.validate_environment():
-			raise ValueError(f"Config not matching your Client Secret & Environment: {self.environment}")
-		env = self.environment.strip().upper()
-		url = BASE_URLS.get(env)
+		"""Returns the base REST API URL using self.environment as single source of truth."""
+		url = BASE_URLS.get(self.environment)
 		if not url:
-			raise ValueError(f"Unsupported environment: {self.environment}")
-
+			raise ValueError(f"Unsupported environment: {self.environment!r}")
 		parsed = urlparse(url)
 		if parsed.scheme not in {"http", "https"} or not parsed.netloc:
 			raise ValueError(f"Base URL is not valid: {url}")
-
 		return url
 
+	@staticmethod
+	def assert_ebay_https_url(url: str, label: str = "URL") -> None:
+		""" Host & Scheme Pinning in """
+		parsed = urlparse(url)
+		host = (parsed.hostname or "").lower().rstrip(".")
+		is_ebay_host = host == "ebay.com" or host.endswith(".ebay.com")
+		if parsed.scheme != "https" or not is_ebay_host:
+			raise ValueError(f"{label} must use https and an *.ebay.com host: {url}")
 
 	def get_auth_url(self) -> str:
 		""" Gibt den OAuth 2.0 Token Endpunkt zurück. """
-		base_url= self.get_base_url()
-		url= urljoin(base_url,"/identity/v1/oauth2/token")
-		parsed = urlparse(url)
-		if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.path:
-			raise ValueError(f"Invalid OAuth 2.0 Token URL configured for {self.environment}: {url}")
-		else:
-			return url
+		base_url = self.get_base_url()
+		self.assert_ebay_https_url(base_url, "Base URL")
+		url = urljoin(base_url, "/identity/v1/oauth2/token")
+		self.assert_ebay_https_url(url, "Auth URL")
+		return url
 	
 
 

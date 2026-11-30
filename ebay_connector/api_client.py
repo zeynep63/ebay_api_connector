@@ -14,7 +14,9 @@ class EbayApiClient:
 		self.token_manager= token_manager
 		# Wir nutzen eine requests.Session
 		# Das erlaubt uns, den Proxy einmalig zentral für alle Requests zu setzen
+		# TLS certificate verification
 		self.session = requests.Session()
+		self.session.verify = True
 		if self.config.proxy_url:
 			# Masking credentials for logging (string based, robust against special characters)
 			masked_proxy = mask_proxy_url(self.config.proxy_url)
@@ -76,8 +78,12 @@ class EbayApiClient:
 		url = f"{base_url}{endpoint}"
 		# 1. Versuch mit dem aktuellen oder frisch geholten Token
 		headers = self._get_headers(api_type= api_type)
-		
+
 		try:
+			# Re-check right before sending so a later mutation to session.verify cannot
+			# silently disable TLS certificate validation before a request goes out.
+			if self.session.verify is not True:
+				raise ValueError("TLS certificate verification must remain enabled (verify=True)")
 			response = self._session_request(
 				method=method,
 				url=url,
