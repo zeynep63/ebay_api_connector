@@ -36,7 +36,11 @@ _project_root = _resolved_file.parents[1] if len(_resolved_file.parents) > 1 els
 _cwd = Path.cwd()
 
 # Default base dir to current working directory so third-party users resolve .cred/ and .cache/ in their project root
-_default_base_dir = _cwd
+# _default_base_dir = _cwd
+
+# Standardmäßig das aktuelle Arbeitsverzeichnis (Projekt-Root, in dem das Skript ausgeführt wird)
+# oder überschreibbar via EBAY_PROJECT_ROOT
+_default_base_dir = Path(os.environ.get("EBAY_PROJECT_ROOT", _cwd)).resolve()
 
 _config_yaml_path = os.environ.get("EBAY_CONFIG")
 if _config_yaml_path:
