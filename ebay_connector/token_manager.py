@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, Tuple, Union
 from urllib.parse import urlparse
+from filelock import FileLock # for Multi-Process Safety
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -60,6 +61,10 @@ class EbayTokenManager:
 		if not path.is_absolute():
 			raise ValueError(f"Cache path must be absolute: {cache_path}")
 		self.cache_path = path
+		# Define a lock file path alongside the cache file
+		self._file_lock_path = self.cache_path.with_suffix(self.cache_path.suffix + ".lock")
+		self._file_lock = FileLock(str(self._file_lock_path), timeout=30)
+
 		self.timeout = timeout
 		try:
 			self.cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +72,7 @@ class EbayTokenManager:
 			logger.warning(f"Could not create cache directory {self.cache_path.parent}: {e}")
 
 		# TLS certificate verification: reject explicitly disabled sessions and enforce verify=True.
-		if session is not None and session.verify is False:
+		if session is not None and getattr(session, "verify", None) is False:
 			raise ValueError(
 				"TLS certificate verification must be enabled on session (verify=False is not allowed)"
 			)
@@ -323,14 +328,15 @@ class EbayTokenManager:
 		with self._lock:
 			self._access_token = None
 			self._token_expiry = None
-			try:
+		try:
+			with self._file_lock:
 				# Verify target safety right before unlinking so symlinked/non-regular targets aren't removed.
 				self._assert_safe_regular_file_target(self.cache_path)
 				self.cache_path.unlink()
-			except FileNotFoundError:
-				pass
-			except (OSError, ValueError) as e:
-				logger.error(f"Failed to remove token cache file {self.cache_path}: {e}")
+		except FileNotFoundError:
+			pass
+		except (OSError, ValueError) as e:
+			logger.error(f"Failed to remove token cache file {self.cache_path}: {e}")
 
 	# ------------ cache -------------
 
@@ -340,7 +346,9 @@ class EbayTokenManager:
 			logger.warning(f"Token cache file not found at {self.cache_path}. Starting with empty cache.")
 			return
 		try:
-			data = json.loads(self.cache_path.read_text(encoding="utf-8"))
+			with self._file_lock:
+				raw_text = self.cache_path.read_text(encoding="utf-8")
+			data = json.loads(raw_text)
 			if not isinstance(data, dict):
 				raise ValueError("cache content is not a JSON object")
 
@@ -375,7 +383,6 @@ class EbayTokenManager:
 			self._access_token = None
 			self._token_expiry = None
 
-	# TODO: Think about importing filelock library for Multi-Process Safety
 	def _save_to_cache(self) -> None:
 		"""Persists the token atomically (caller must hold self._lock). Failures only affect the cache."""
 		if not self._access_token or not self._token_expiry:
@@ -405,8 +412,9 @@ class EbayTokenManager:
 			except OSError:
 				pass
 			# Guard os.replace() so a symlink or non-regular file at cache_path is not clobbered.
-			self._assert_safe_regular_file_target(self.cache_path)
-			os.replace(tmp_name, self.cache_path)
+			with self._file_lock:
+				self._assert_safe_regular_file_target(self.cache_path)
+				os.replace(tmp_name, self.cache_path)
 			tmp_name = None
 			logger.debug(f"Token saved to cache at {self.cache_path}. Expires at {effective_expiry}")
 		except (OSError, ValueError, TypeError) as e:

@@ -72,14 +72,14 @@ prd_env_path = Path(
 
 # Sandbox credentials env file path (default: <base_dir>/.cred/.env.sandbox)
 # Env override: EBAY_SBX_ENV
-_default_sbx_env_path = _default_base_dir / ".cred" / ".env.sandbox-ebay-com"
+_default_sbx_env_path = _default_base_dir / ".cred" / ".env.sandbox"
 sbx_env_path = Path(
 	os.environ.get("EBAY_SBX_ENV") or _default_sbx_env_path
 ).expanduser().resolve()
 
 # Optional HTTP/HTTPS proxy config env file path (default: <base_dir>/.cred/.env.proxy)
 # Env override: PROXY_ENV
-_default_proxy_env_path = _default_base_dir / ".cred" / ".env.pa-proxy"
+_default_proxy_env_path = _default_base_dir / ".cred" / ".env.proxy"
 proxy_env_path = Path(
 	os.environ.get("PROXY_ENV") or _default_proxy_env_path
 ).expanduser().resolve()

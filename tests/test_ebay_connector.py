@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from typing import Literal
 from dataclasses import asdict
 
-from rate_limit_inquiry import rate_limit
+from examples.rate_limit_inquiry import rate_limit
 
 # Configure logging centrally at the application entry point
 logging.basicConfig(
@@ -116,7 +116,7 @@ if __name__ == "__main__":
 		config_dict["client_secret"] = "***"
 	if config_dict["proxy_url"]:
 		config_dict["proxy_url"] = redact_proxy_credentials(config_dict["proxy_url"])
-	logger.info("Configuration %s loaded.", config)
+	logger.info("Configuration %s loaded.")
 	logger.debug("EbayConfig details:\n%s", json.dumps(config_dict, indent=2, default=str))
 
 	# 2. Tokenamanager instanziieren

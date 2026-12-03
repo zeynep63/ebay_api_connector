@@ -97,7 +97,7 @@ class EbayApiClient:
 		try:
 			# Re-check right before sending so a later mutation to session.verify cannot
 			# silently disable TLS certificate validation before a request goes out.
-			if self.session.verify is not True:
+			if getattr(self.session, "verify", None) is not True:
 				raise ValueError("TLS certificate verification must remain enabled (verify=True)")
 			response = self._session_request(
 				method=method,

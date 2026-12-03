@@ -16,14 +16,14 @@ Reusable, proxy-aware, and self-healing eBay API client with managed OAuth2 auth
 Install directly from GitHub via `pip`:
 
 ```bash
-pip install git+https://github.com/<your-username>/<your-repo>.git@v0.1.0
+pip install git+https://github.com/zeynep63/ebay_api_connector.git@v0.1.0
 ```
 
 Or clone and install locally:
 
 ```bash
-git clone https://github.com/<your-username>/<your-repo>.git
-cd <your-repo>
+git clone https://github.com/zeynep63/ebay_api_connector.git
+cd ebay_api_connector
 pip install -e .
 ```
 
@@ -37,7 +37,7 @@ from ebay_connector import EbayApiClient, EbayConfig, EbayTokenManager
 config = EbayConfig(
     client_id=os.environ["EBAY_CLIENT_ID"],
     client_secret=os.environ["EBAY_CLIENT_SECRET"],
-    environment="SANDBOX",  # or "PRODUCTION"
+    environment="SANDBOX",  # "SANDBOX" or "PRODUCTION"
 )
 
 # 2. Initialize token manager and client
