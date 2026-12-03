@@ -32,22 +32,26 @@ logger = logging.getLogger(__name__)
 import yaml
 
 _resolved_file = Path(__file__).resolve()
-_default_base_dir = (
-	_resolved_file.parents[1]
-	if len(_resolved_file.parents) > 1
-	else _resolved_file.parent
-)
+_project_root = _resolved_file.parents[1] if len(_resolved_file.parents) > 1 else _resolved_file.parent
+_cwd = Path.cwd()
+
+# Default base dir to current working directory so third-party users resolve .cred/ and .cache/ in their project root
+_default_base_dir = _cwd
 
 _config_yaml_path = os.environ.get("EBAY_CONFIG")
 if _config_yaml_path:
 	yaml_paths = [Path(_config_yaml_path).expanduser().resolve()]
 else:
 	yaml_paths = [
-		_default_base_dir / "config.yaml",
-		_default_base_dir / "configuration" / "config.yaml",
+		_cwd / "config.yaml",
+		_cwd / "configuration" / "config.yaml",
+		_project_root / "config.yaml",
+		_project_root / "configuration" / "config.yaml",
+		_resolved_file.parent / "config.yaml",
 	]
 
 yaml_data = {}
+_loaded_yaml_path = None
 for p in yaml_paths:
 	if p.exists() and p.is_file():
 		try:
@@ -55,12 +59,15 @@ for p in yaml_paths:
 				data = yaml.safe_load(f)
 			if isinstance(data, dict):
 				yaml_data = data
+				_loaded_yaml_path = p
 				logger.info(f"Loaded configuration from YAML file: {p}")
 				break
 			else:
 				logger.warning(f"Configuration YAML file {p} is invalid (root element must be a dictionary).")
 		except Exception as e:
 			logger.warning(f"Failed to load or parse configuration YAML file {p}: {e}")
+
+_default_base_dir = _loaded_yaml_path.parent if _loaded_yaml_path else _cwd
 
 env_from_yaml = yaml_data.get("environment") or yaml_data.get("ebay_env")
 EBAY_ENV = env_from_yaml or os.environ.get("EBAY_ENV") or "SANDBOX"
