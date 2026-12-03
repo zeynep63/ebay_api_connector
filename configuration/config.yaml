@@ -1,0 +1,55 @@
+# =============================================================================
+# eBay Connector Configuration
+# =============================================================================
+# Central configuration file for the eBay API Connector.
+#
+# Usage notes:
+#   - Static/structural defaults (like base URLs and OAuth scopes) are maintained
+#     by eBay and generally do not need to be modified.
+#   - Relative file paths are resolved relative to the project/workspace root
+#     (or the directory where your loader resolves configuration paths).
+#   - Environment variables (e.g., EBAY_PRD_ENV, EBAY_SBX_ENV, PROXY_ENV,
+#     EBAY_TOKEN_CACHE) should be handled by your Python config loader to
+#     override the default paths defined below.
+# =============================================================================
+
+# Target eBay environment.
+# Allowed values: "SANDBOX" (for testing) or "PRODUCTION" (for live API calls).
+environment: SANDBOX
+
+# -----------------------------------------------------------------------------
+# eBay API Endpoints & OAuth Defaults (DO NOT MODIFY)
+# -----------------------------------------------------------------------------
+# These are official, long-standing eBay REST API endpoints and OAuth2 scopes.
+# Leave these unchanged unless eBay officially deprecates them or introduces
+# new regional/service endpoints.
+api:
+  base_urls:
+    PRODUCTION: "https://api.ebay.com"
+    SANDBOX: "https://api.sandbox.ebay.com"
+
+  # Standard OAuth2 client-credentials scope for public/application-level APIs.
+  # Unlikely to change; keep as default unless building specialized user-delegated flows.
+  default_oauth_scope: "https://api.ebay.com/oauth/api_scope"
+
+# -----------------------------------------------------------------------------
+# Local Paths, Credentials & Optional Proxy Settings
+# -----------------------------------------------------------------------------
+# Keep secret credential files and token caches outside version control (.gitignore)
+# and ideally outside the repository root in production deployments.
+paths:
+  # Location where OAuth access tokens are cached between runs.
+  # Recommended Python loader env override: EBAY_TOKEN_CACHE
+  token_cache: ".cache/ebay_token_cache.json"
+
+  # Credentials file containing Production App ID, Cert ID, etc.
+  # Recommended Python loader env override: EBAY_PRD_ENV
+  production_env: ".cred/.env.production"
+
+  # Credentials file containing Sandbox App ID, Cert ID, etc.
+  # Recommended Python loader env override: EBAY_SBX_ENV
+  sandbox_env: ".cred/.env.sandbox"
+
+  # Optional HTTP/HTTPS proxy settings file.
+  # Recommended Python loader env override: PROXY_ENV
+  proxy_env: ".cred/.env.proxy"
