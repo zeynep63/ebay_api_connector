@@ -5,9 +5,9 @@ Reusable, proxy-aware, and self-healing eBay API client with managed OAuth2 auth
 ## Features
 
 - **OAuth2 Client Credentials**: Automatic token fetching, caching, and refresh
+- **Multi-Process Safe Caching**: Uses `filelock` to ensure safe token cache updates across multiple concurrent processes or threads
 - **Proxy Support**: HTTP/HTTPS proxy with credential masking in logs
 - **Self-Healing**: Automatic retry on 401 (token refresh) and configurable retries on network errors
-- **Thread-Safe**: Token manager uses locks to prevent concurrent token fetches
 - **TLS Security**: Certificate verification enforced throughout
 - **Trading & REST APIs**: Support for both eBay API types
 
@@ -60,10 +60,29 @@ The `EbayConfig` class supports:
 - `client_id`: eBay application client ID
 - `client_secret`: eBay application client secret
 - `environment`: `"SANDBOX"` or `"PRODUCTION"`
-- `cache_path`: Token cache file location (default: `~/.cache/ebay_token_cache.json`)
+- `cache_path`: Token cache file location (default: `~/.cache/ebay_token_cache.json` or customized via `EBAY_TOKEN_CACHE`)
 - `proxy_url`: Optional HTTP/HTTPS proxy URL
 
-All parameters can be loaded from environment variables. See `.env` files in `.cred/` directory.
+### Environment Files & Credentials (`.cred` & `.cache`)
+
+> ⚠️ **Security Best Practice**: Keep credential and cache files **outside** your public web root / repository directory (or ensure they are strictly excluded via `.gitignore`) so secrets are never accidentally exposed.
+
+Templates for environment configuration files are provided in the `.cred/` directory:
+- `.cred/.env.production.example` → Copy to `.cred/.env.production` (or set `EBAY_PRD_ENV`)
+- `.cred/.env.sandbox.example` → Copy to `.cred/.env.sandbox` (or set `EBAY_SBX_ENV`)
+- `.cred/.env.proxy.example` → Copy to `.cred/.env.proxy` (or set `PROXY_ENV`)
+
+### Customizing Paths
+
+Even though default paths are pre-configured in `ebay_connector/config.py`, you can easily override them using environment variables:
+
+1. **Credentials paths**:
+   - Set `EBAY_PRD_ENV=/absolute/path/to/.env.production`
+   - Set `EBAY_SBX_ENV=/absolute/path/to/.env.sandbox`
+   - Set `PROXY_ENV=/absolute/path/to/.env.proxy`
+2. **Token cache path**:
+   - Set `EBAY_TOKEN_CACHE=/absolute/path/to/ebay_token_cache.json`
+   - Or pass `cache_path` directly when initializing `EbayTokenManager`.
 
 ## Running Tests
 
@@ -78,7 +97,7 @@ pytest tests/
 
 See the `examples/` directory for usage examples:
 
-- `rate_limit_inquiry.py`: Example of rate limit handling
+- `rate_limit_inquiry.py`: Example of rate limit handling and multi-process/thread-safe token caching via `filelock`.
 
 ## License
 

@@ -1,18 +1,19 @@
 import os
 import logging, sys
 import json
-from dotenv import load_dotenv
-from typing import Literal
-from dataclasses import asdict
 
-from examples.rate_limit_inquiry import rate_limit
-
-# Configure logging centrally at the application entry point
+# Configure logging centrally at the application entry point first
 logging.basicConfig(
 	stream=sys.stdout,
 	level=logging.DEBUG,
 	format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
+
+from dotenv import load_dotenv
+from typing import Literal
+from dataclasses import asdict
+
+from examples.rate_limit_inquiry import rate_limit
 
 logger = logging.getLogger(__name__)
 

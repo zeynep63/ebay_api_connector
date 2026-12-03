@@ -29,57 +29,107 @@ logger = logging.getLogger(__name__)
 #   safe fallback if the file sits closer to the filesystem root.
 # =============================================================================
 
+import yaml
+
 _resolved_file = Path(__file__).resolve()
 _default_base_dir = (
-	_resolved_file.parents[2]
-	if len(_resolved_file.parents) > 2
+	_resolved_file.parents[1]
+	if len(_resolved_file.parents) > 1
 	else _resolved_file.parent
 )
 
-# --- eBay Environment & Endpoint Defaults ------------------------------------
+_config_yaml_path = os.environ.get("EBAY_CONFIG")
+if _config_yaml_path:
+	yaml_paths = [Path(_config_yaml_path).expanduser().resolve()]
+else:
+	yaml_paths = [
+		_default_base_dir / "config.yaml",
+		_default_base_dir / "configuration" / "config.yaml",
+	]
 
-# Target eBay environment: "SANDBOX" for testing, "PRODUCTION" for live calls.
-EBAY_ENV: Literal["PRODUCTION", "SANDBOX"] = "SANDBOX"
+yaml_data = {}
+for p in yaml_paths:
+	if p.exists() and p.is_file():
+		try:
+			with open(p, "r", encoding="utf-8") as f:
+				data = yaml.safe_load(f)
+			if isinstance(data, dict):
+				yaml_data = data
+				logger.info(f"Loaded configuration from YAML file: {p}")
+				break
+			else:
+				logger.warning(f"Configuration YAML file {p} is invalid (root element must be a dictionary).")
+		except Exception as e:
+			logger.warning(f"Failed to load or parse configuration YAML file {p}: {e}")
 
-# Read-only base REST API endpoints per environment (do not modify unless
-# eBay introduces new regional/endpoint URLs).
-BASE_URLS = MappingProxyType({
-	"PRODUCTION": "https://api.ebay.com",
-	"SANDBOX": "https://api.sandbox.ebay.com",
-})
+env_from_yaml = yaml_data.get("environment") or yaml_data.get("ebay_env")
+EBAY_ENV = env_from_yaml or os.environ.get("EBAY_ENV") or "SANDBOX"
+if EBAY_ENV not in ("PRODUCTION", "SANDBOX"):
+	logger.warning(f"Invalid EBAY_ENV '{EBAY_ENV}'. Defaulting to 'SANDBOX'.")
+	EBAY_ENV = "SANDBOX"
 
-# Default OAuth2 client-credentials scope.
-# Note: eBay OAuth scope URIs use `https://api.ebay.com/...` even when
-# authenticating or calling endpoints in SANDBOX (`https://api.sandbox.ebay.com`).
-DEFAULT_OAUTH_SCOPE = "https://api.ebay.com/oauth/api_scope"
+# Synchronize os.environ so that the environment variable reflects config.yaml
+os.environ["EBAY_ENV"] = EBAY_ENV
 
-# --- Paths, Credentials & Optional Proxy Overrides ---------------------------
-# Keep secret/credential files and token caches outside the project directory
-# (and outside version control). Every path below can be overridden via its
-# corresponding environment variable.
+api_section = yaml_data.get("api", {}) if isinstance(yaml_data.get("api"), dict) else {}
+yaml_base_urls = api_section.get("base_urls") or yaml_data.get("base_urls")
+if isinstance(yaml_base_urls, dict):
+	BASE_URLS = MappingProxyType({
+		"PRODUCTION": yaml_base_urls.get("PRODUCTION", "https://api.ebay.com"),
+		"SANDBOX": yaml_base_urls.get("SANDBOX", "https://api.sandbox.ebay.com"),
+	})
+else:
+	BASE_URLS = MappingProxyType({
+		"PRODUCTION": "https://api.ebay.com",
+		"SANDBOX": "https://api.sandbox.ebay.com",
+	})
 
-# Token cache file path (default: <base_dir>/.cache/ebay_token_cache.json)
-# Env override: EBAY_TOKEN_CACHE
+DEFAULT_OAUTH_SCOPE = (
+	api_section.get("default_oauth_scope")
+	or yaml_data.get("default_oauth_scope")
+	or "https://api.ebay.com/oauth/api_scope"
+)
+
+paths_section = yaml_data.get("paths", {}) if isinstance(yaml_data.get("paths"), dict) else {}
+
 _default_cache_dir = (_default_base_dir / ".cache").resolve()
-_default_cache_path = (_default_cache_dir / "ebay_token_cache.json").resolve()
+yaml_cache_path = paths_section.get("token_cache") or yaml_data.get("cache_path")
+if yaml_cache_path:
+	_default_cache_path = Path(yaml_cache_path)
+	if not _default_cache_path.is_absolute():
+		_default_cache_path = (_default_base_dir / _default_cache_path).resolve()
+else:
+	_default_cache_path = (_default_cache_dir / "ebay_token_cache.json").resolve()
 
-# Production credentials env file path (default: <base_dir>/.cred/.env.production)
-# Env override: EBAY_PRD_ENV
 _default_prd_env_path = _default_base_dir / ".cred" / ".env.production"
+yaml_prd_path = paths_section.get("production_env") or yaml_data.get("prd_env_path")
+if yaml_prd_path:
+	_default_prd_env_path = Path(yaml_prd_path)
+	if not _default_prd_env_path.is_absolute():
+		_default_prd_env_path = (_default_base_dir / _default_prd_env_path).resolve()
+
 prd_env_path = Path(
 	os.environ.get("EBAY_PRD_ENV") or _default_prd_env_path
 ).expanduser().resolve()
 
-# Sandbox credentials env file path (default: <base_dir>/.cred/.env.sandbox)
-# Env override: EBAY_SBX_ENV
 _default_sbx_env_path = _default_base_dir / ".cred" / ".env.sandbox"
+yaml_sbx_path = paths_section.get("sandbox_env") or yaml_data.get("sbx_env_path")
+if yaml_sbx_path:
+	_default_sbx_env_path = Path(yaml_sbx_path)
+	if not _default_sbx_env_path.is_absolute():
+		_default_sbx_env_path = (_default_base_dir / _default_sbx_env_path).resolve()
+
 sbx_env_path = Path(
 	os.environ.get("EBAY_SBX_ENV") or _default_sbx_env_path
 ).expanduser().resolve()
 
-# Optional HTTP/HTTPS proxy config env file path (default: <base_dir>/.cred/.env.proxy)
-# Env override: PROXY_ENV
 _default_proxy_env_path = _default_base_dir / ".cred" / ".env.proxy"
+yaml_proxy_path = paths_section.get("proxy_env") or yaml_data.get("proxy_env_path")
+if yaml_proxy_path:
+	_default_proxy_env_path = Path(yaml_proxy_path)
+	if not _default_proxy_env_path.is_absolute():
+		_default_proxy_env_path = (_default_base_dir / _default_proxy_env_path).resolve()
+
 proxy_env_path = Path(
 	os.environ.get("PROXY_ENV") or _default_proxy_env_path
 ).expanduser().resolve()
@@ -111,6 +161,8 @@ def resolve_safe_cache_path(
 	return resolved
 
 
+from dotenv import load_dotenv
+
 cache_path = resolve_safe_cache_path(os.environ.get("EBAY_TOKEN_CACHE"))
 cache_file = str(cache_path)
 
@@ -118,17 +170,29 @@ def does_file_exist(file_path: Path, raise_error= False):
 	if os.path.exists(file_path):
 		logger.info(f"File '{file_path}' exists")
 	elif raise_error:
-		raise FileNotFoundError(f"Required configuration file not found: {file_path}")
+		raise FileNotFoundError(f"Required configuration file not found: {file_path}. Please ensure your credentials file exists.")
 	else:
-		logger.warning(f"Optional configuration file not found: {file_path}")
+		logger.warning(f"Configuration file not found: {file_path}. Please provide credentials via environment variables or copy a template from .cred/.")
 
-# Check if env files exists
+# Load env files with informative logging
 if EBAY_ENV == "PRODUCTION":
-	does_file_exist(prd_env_path,True)
+	if prd_env_path.exists():
+		load_dotenv(prd_env_path)
+		logger.info(f"Successfully loaded production environment file from {prd_env_path}")
+	else:
+		logger.info(f"Production .env file not found at {prd_env_path}. Checking system environment variables.")
 else:
-	does_file_exist(sbx_env_path,True)
+	if sbx_env_path.exists():
+		load_dotenv(sbx_env_path)
+		logger.info(f"Successfully loaded sandbox environment file from {sbx_env_path}")
+	else:
+		logger.info(f"Sandbox .env file not found at {sbx_env_path}. Checking system environment variables.")
 
-does_file_exist(proxy_env_path)
+if proxy_env_path.exists():
+	load_dotenv(proxy_env_path)
+	logger.info(f"Successfully loaded proxy environment file from {proxy_env_path}")
+else:
+	logger.info(f"Proxy .env file not found at {proxy_env_path}. Checking system environment variables.")
 
 def sanitize_proxy_url(proxy_url: Optional[str]) -> Optional[str]:
 	"""
@@ -212,7 +276,9 @@ def validate_ebay_env(
 			)
 
 	if errors:
-		raise ValueError("Environment configuration validation failed:\n - " + "\n - ".join(errors))
+		err_msg = "Ebay Developer Api-Keysets must be provided (Environment configuration validation failed):\n - " + "\n - ".join(errors)
+		logger.error(err_msg)
+		raise ValueError(err_msg)
 
 def validate_proxy_env(
 	env: Optional[dict[str, str]] = None,
