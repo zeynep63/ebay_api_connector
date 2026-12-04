@@ -49,10 +49,13 @@ else:
 	yaml_paths = [
 		_cwd / "config.yaml",
 		_cwd / "configuration" / "config.yaml",
-		_project_root / "config.yaml",
-		_project_root / "configuration" / "config.yaml",
-		_resolved_file.parent / "config.yaml",
 	]
+	if _cwd.resolve() == _project_root.resolve() or _cwd.resolve() == _resolved_file.parent.resolve():
+		yaml_paths.extend([
+			_project_root / "config.yaml",
+			_project_root / "configuration" / "config.yaml",
+			_resolved_file.parent / "config.yaml",
+		])
 
 yaml_data = {}
 _loaded_yaml_path = None
