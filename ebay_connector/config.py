@@ -71,7 +71,19 @@ for p in yaml_paths:
 		except Exception as e:
 			logger.warning(f"Failed to load or parse configuration YAML file {p}: {e}")
 
-_default_base_dir = _loaded_yaml_path.parent if _loaded_yaml_path else _cwd
+env_project_root = os.environ.get("EBAY_PROJECT_ROOT")
+if env_project_root:
+	_default_base_dir = Path(env_project_root).expanduser().resolve()
+elif _config_yaml_path:
+	_default_base_dir = Path(_config_yaml_path).parent.resolve()
+elif _loaded_yaml_path:
+	try:
+		_loaded_yaml_path.relative_to(_cwd)
+		_default_base_dir = _loaded_yaml_path.parent.resolve()
+	except ValueError:
+		_default_base_dir = _cwd
+else:
+	_default_base_dir = _cwd
 
 env_from_yaml = yaml_data.get("environment") or yaml_data.get("ebay_env")
 EBAY_ENV = env_from_yaml or os.environ.get("EBAY_ENV") or "SANDBOX"
