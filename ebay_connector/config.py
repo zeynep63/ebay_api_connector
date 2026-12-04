@@ -33,60 +33,75 @@ import yaml
 
 _resolved_file = Path(__file__).resolve()
 _project_root = _resolved_file.parents[1] if len(_resolved_file.parents) > 1 else _resolved_file.parent
-_cwd = Path.cwd()
-
-# Default base dir to current working directory so third-party users resolve .cred/ and .cache/ in their project root
-# _default_base_dir = _cwd
-
-# Standardmäßig das aktuelle Arbeitsverzeichnis (Projekt-Root, in dem das Skript ausgeführt wird)
-# oder überschreibbar via EBAY_PROJECT_ROOT
-_default_base_dir = Path(os.environ.get("EBAY_PROJECT_ROOT", _cwd)).resolve()
+_cwd = Path.cwd().resolve()
+_home = Path.home().resolve()
 
 _config_yaml_path = os.environ.get("EBAY_CONFIG")
 if _config_yaml_path:
 	yaml_paths = [Path(_config_yaml_path).expanduser().resolve()]
 else:
+	# 1. Startverzeichnis des Skripts (cwd)
+	# 2. Projekt-Root (_project_root)
+	# 3. Benutzerverzeichnis (home)
 	yaml_paths = [
 		_cwd / "config.yaml",
 		_cwd / "configuration" / "config.yaml",
+		_project_root / "config.yaml",
+		_project_root / "configuration" / "config.yaml",
+		_home / ".ebay_api" / "config.yaml",
+		_home / "config.yaml",
 	]
-	if _cwd.resolve() == _project_root.resolve() or _cwd.resolve() == _resolved_file.parent.resolve():
-		yaml_paths.extend([
-			_project_root / "config.yaml",
-			_project_root / "configuration" / "config.yaml",
-			_resolved_file.parent / "config.yaml",
-		])
+
+# Search candidate paths in priority order so a single config.yaml acts as the
+# primary source of truth unless explicitly overridden via EBAY_CONFIG.
+logger.debug(
+	"Resolving config.yaml (EBAY_CONFIG=%r, cwd=%s, project_root=%s, home=%s)",
+	_config_yaml_path,
+	_cwd,
+	_project_root,
+	_home,
+)
 
 yaml_data = {}
 _loaded_yaml_path = None
 for p in yaml_paths:
+	logger.debug("Checking candidate config.yaml path: %s", p)
 	if p.exists() and p.is_file():
 		try:
 			with open(p, "r", encoding="utf-8") as f:
 				data = yaml.safe_load(f)
 			if isinstance(data, dict):
 				yaml_data = data
-				_loaded_yaml_path = p
-				logger.info(f"Loaded configuration from YAML file: {p}")
+				_loaded_yaml_path = p.resolve()
+				logger.info("Using config.yaml as configuration source of truth: %s", _loaded_yaml_path)
 				break
 			else:
-				logger.warning(f"Configuration YAML file {p} is invalid (root element must be a dictionary).")
+				logger.warning("Configuration YAML file %s is invalid (root element must be a dictionary).", p)
 		except Exception as e:
-			logger.warning(f"Failed to load or parse configuration YAML file {p}: {e}")
+			logger.warning("Failed to load or parse configuration YAML file %s: %s", p, e)
+	else:
+		logger.debug("Candidate config.yaml not found: %s", p)
 
+if _loaded_yaml_path is None:
+	logger.info("No config.yaml found in candidate paths; falling back to defaults and environment variables.")
+
+# Derive the base directory for relative paths from EBAY_PROJECT_ROOT or the
+# resolved config.yaml location so .cred/ and .cache/ stay anchored consistently.
 env_project_root = os.environ.get("EBAY_PROJECT_ROOT")
 if env_project_root:
 	_default_base_dir = Path(env_project_root).expanduser().resolve()
-elif _config_yaml_path:
-	_default_base_dir = Path(_config_yaml_path).parent.resolve()
+	logger.info("Resolved base directory from EBAY_PROJECT_ROOT: %s", _default_base_dir)
 elif _loaded_yaml_path:
-	try:
-		_loaded_yaml_path.relative_to(_cwd)
+	if _loaded_yaml_path.parent.name == "configuration":
+		_default_base_dir = _loaded_yaml_path.parent.parent.resolve()
+	elif _loaded_yaml_path.parent == (_home / ".ebay_api"):
+		_default_base_dir = _home
+	else:
 		_default_base_dir = _loaded_yaml_path.parent.resolve()
-	except ValueError:
-		_default_base_dir = _cwd
+	logger.info("Resolved base directory from config.yaml location (%s): %s", _loaded_yaml_path, _default_base_dir)
 else:
 	_default_base_dir = _cwd
+	logger.info("Resolved base directory from current working directory: %s", _default_base_dir)
 
 env_from_yaml = yaml_data.get("environment") or yaml_data.get("ebay_env")
 EBAY_ENV = env_from_yaml or os.environ.get("EBAY_ENV") or "SANDBOX"

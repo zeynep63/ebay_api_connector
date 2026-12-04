@@ -60,7 +60,7 @@ The `EbayConfig` class supports:
 - `client_id`: eBay application client ID
 - `client_secret`: eBay application client secret
 - `environment`: `"SANDBOX"` or `"PRODUCTION"`
-- `cache_path`: Token cache file location (default: `~/.cache/ebay_token_cache.json` or customized via `EBAY_TOKEN_CACHE`)
+- `cache_path`: Token cache file location (default: `<base_dir>/.cache/ebay_token_cache.json` from `config.yaml` or customized via `EBAY_TOKEN_CACHE`)
 - `proxy_url`: Optional HTTP/HTTPS proxy URL
 
 ### Environment Files & Credentials (`.cred` & `.cache`)
@@ -72,15 +72,24 @@ Templates for environment configuration files are provided in the `.cred/` direc
 - `.cred/.env.sandbox.example` → Copy to `.cred/.env.sandbox` (or set `EBAY_SBX_ENV`)
 - `.cred/.env.proxy.example` → Copy to `.cred/.env.proxy` (or set `PROXY_ENV`)
 
-### Customizing Paths
+### Configuration Discovery & Customizing Paths
 
-Even though default paths are pre-configured in `ebay_connector/config.py`, you can easily override them using environment variables:
+By default, `config.py` looks for `config.yaml` (or `configuration/config.yaml`) in this order unless `EBAY_CONFIG` is set:
 
-1. **Credentials paths**:
+1. Current working directory (`cwd`)
+2. Project root directory
+3. User home directory (`~/.ebay_api/config.yaml` or `~/config.yaml`)
+
+Relative paths for `.cache/` and `.cred/` in `config.yaml` are resolved against the derived base directory (or `EBAY_PROJECT_ROOT` if set). You can also override individual paths via environment variables:
+
+1. **Config & project root**:
+   - Set `EBAY_CONFIG=/absolute/path/to/config.yaml`
+   - Set `EBAY_PROJECT_ROOT=/absolute/path/to/project_root`
+2. **Credentials paths**:
    - Set `EBAY_PRD_ENV=/absolute/path/to/.env.production`
    - Set `EBAY_SBX_ENV=/absolute/path/to/.env.sandbox`
    - Set `PROXY_ENV=/absolute/path/to/.env.proxy`
-2. **Token cache path**:
+3. **Token cache path**:
    - Set `EBAY_TOKEN_CACHE=/absolute/path/to/ebay_token_cache.json`
    - Or pass `cache_path` directly when initializing `EbayTokenManager`.
 
