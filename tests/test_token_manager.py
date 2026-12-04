@@ -184,6 +184,10 @@ class TokenManagerTests(unittest.TestCase):
 			self.assertEqual(m.get_valid_token(), "tok1")
 		self.assertEqual([p.name for p in self.cache.parent.glob(".*tmp")], [])
 
+	def test_config_optional_redirect_uri(self):
+		cfg = EbayConfig(client_id="cid", client_secret="csec", environment="SANDBOX")
+		self.assertIsNone(cfg.redirect_uri)
+
 
 if __name__ == "__main__":
 	unittest.main()

@@ -438,11 +438,10 @@ def validate_url_accessible(url: str, timeout: float = 5.0) -> bool:
 @dataclass
 class EbayConfig:
 	client_id: str
-	client_id: str
 	# Hide client_secret from repr(config) and traceback dumps to reduce accidental
 	# secret exposure.
 	client_secret: str = field(repr=False)
-	redirect_uri: str
+	redirect_uri: Optional[str] = None
 	environment: Literal["PRODUCTION", "SANDBOX"] = "SANDBOX" # "PRODUCTION" or "SANDBOX" only
 	proxy_url: Optional[str] = None # Optional, z.B. "http://dein-vps-ip:port"
 	scope: str = DEFAULT_OAUTH_SCOPE # OAuth scope(s) requested by token_manager
