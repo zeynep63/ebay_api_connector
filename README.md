@@ -35,9 +35,10 @@ from ebay_connector import EbayApiClient, EbayConfig, EbayTokenManager
 
 # 1. Configure credentials
 config = EbayConfig(
-    client_id=os.environ["EBAY_CLIENT_ID"],
-    client_secret=os.environ["EBAY_CLIENT_SECRET"],
-    environment="SANDBOX",  # "SANDBOX" or "PRODUCTION"
+	client_id=os.environ["APPID"],
+	client_secret=os.environ["CERTID"],
+	environment="SANDBOX",  # "SANDBOX" or "PRODUCTION"
+	redirect_uri=os.environ.get("REDIRECTURI"), # or None
 )
 
 # 2. Initialize token manager and client
